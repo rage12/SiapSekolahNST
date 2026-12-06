@@ -1,8 +1,103 @@
+import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { OBSERVATIONS, SUBTESTS } from '../data/nstData';
 import { InstitutionProfile, StudentAssessment } from '../types/nst';
 import { evaluateNstAssessment, formatDateId } from './nstScoring';
+
+function normalizeModernCssColors(cssText: string): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return cssText;
+
+  return cssText.replace(/(?:oklch|oklab|lab|lch)\([^)]+\)/gi, (match) => {
+    try {
+      ctx.fillStyle = '#000000';
+      ctx.fillStyle = match;
+      return ctx.fillStyle;
+    } catch {
+      return '#0f172a';
+    }
+  });
+}
+
+export async function exportReportElementToPdf(
+  element: HTMLElement,
+  studentName: string
+): Promise<void> {
+  const canvas = await html2canvas(element, {
+    scale: 2,
+    useCORS: true,
+    backgroundColor: '#ffffff',
+    logging: false,
+    onclone: (clonedDoc) => {
+      const sanitizedRules: string[] = [];
+      Array.from(clonedDoc.styleSheets).forEach((sheet) => {
+        try {
+          const rules = Array.from(sheet.cssRules || []);
+          const cssText = rules.map((r) => r.cssText).join('\n');
+          if (cssText) {
+            sanitizedRules.push(normalizeModernCssColors(cssText));
+          }
+          if (sheet.ownerNode instanceof HTMLLinkElement) {
+            sheet.ownerNode.disabled = true;
+          }
+        } catch {
+          // Ignore cross-origin stylesheets (e.g. Google Fonts)
+        }
+      });
+
+      clonedDoc.querySelectorAll('style').forEach((styleEl) => {
+        if (styleEl.textContent) {
+          styleEl.textContent = normalizeModernCssColors(styleEl.textContent);
+        }
+      });
+
+      if (sanitizedRules.length > 0) {
+        const patchedStyle = clonedDoc.createElement('style');
+        patchedStyle.textContent = sanitizedRules.join('\n');
+        clonedDoc.head.appendChild(patchedStyle);
+      }
+
+      clonedDoc.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+        const inlineStyle = el.getAttribute('style');
+        if (inlineStyle && /(oklch|oklab|lab|lch)\(/i.test(inlineStyle)) {
+          el.setAttribute('style', normalizeModernCssColors(inlineStyle));
+        }
+      });
+    },
+  });
+
+  const imgData = canvas.toDataURL('image/png');
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 10;
+  const printableWidth = pageWidth - margin * 2;
+  const printableHeight = pageHeight - margin * 2;
+
+  const imgHeight = (canvas.height * printableWidth) / canvas.width;
+  let heightLeft = imgHeight;
+  let positionY = margin;
+
+  pdf.addImage(imgData, 'PNG', margin, positionY, printableWidth, imgHeight, undefined, 'FAST');
+  heightLeft -= printableHeight;
+
+  while (heightLeft > 1) {
+    positionY = margin - (imgHeight - heightLeft);
+    pdf.addPage();
+    pdf.addImage(imgData, 'PNG', margin, positionY, printableWidth, imgHeight, undefined, 'FAST');
+    heightLeft -= printableHeight;
+  }
+
+  const safeName = (studentName || 'peserta')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  pdf.save(`laporan-nst-${safeName || 'peserta'}.pdf`);
+}
 
 const OBS_TEXT: Record<number, string> = {
   1: 'Perlu Bimbingan Intensif',

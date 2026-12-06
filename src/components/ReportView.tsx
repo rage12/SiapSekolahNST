@@ -1,9 +1,9 @@
 import { ArrowLeft, Building2, Download, Printer } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { OBSERVATIONS, SUBTESTS } from '../data/nstData';
 import { InstitutionProfile, StudentAssessment } from '../types/nst';
 import { evaluateNstAssessment, formatDateId } from '../utils/nstScoring';
-import { exportReportToPdf } from '../utils/pdfReport';
+import { exportReportElementToPdf, exportReportToPdf } from '../utils/pdfReport';
 import { PsychogramChart } from './PsychogramChart';
 import { ReadinessIndicator } from './StatusBadge';
 
@@ -29,14 +29,21 @@ export function ReportView({
 }: ReportViewProps) {
   const [showKopSettings, setShowKopSettings] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const reportRef = useRef<HTMLElement | null>(null);
   const evaluation = useMemo(() => evaluateNstAssessment(assessment), [assessment]);
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     try {
+      if (reportRef.current) {
+        await exportReportElementToPdf(reportRef.current, assessment.studentName);
+      } else {
+        exportReportToPdf(assessment, institution);
+      }
+    } catch {
       exportReportToPdf(assessment, institution);
     } finally {
-      setTimeout(() => setIsExportingPdf(false), 300);
+      setIsExportingPdf(false);
     }
   };
 
@@ -77,7 +84,7 @@ export function ReportView({
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Printer className="w-4 h-4" />
-            Cetak
+            Print
           </button>
           <button
             type="button"
@@ -86,7 +93,7 @@ export function ReportView({
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4" />
-            {isExportingPdf ? 'Membuat PDF...' : 'Unduh PDF'}
+            {isExportingPdf ? 'Memproses PDF...' : 'Cetak PDF'}
           </button>
         </div>
       </div>
@@ -151,7 +158,10 @@ export function ReportView({
       )}
 
       {/* Printable Report Sheet */}
-      <article className="print-only-container bg-white border border-slate-200 rounded-xl p-8 md:p-10 max-w-4xl mx-auto space-y-7">
+      <article
+        ref={reportRef}
+        className="print-only-container bg-white border border-slate-200 rounded-xl p-8 md:p-10 max-w-4xl mx-auto space-y-7"
+      >
         {/* Kop Surat */}
         <header className="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>

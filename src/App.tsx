@@ -1,30 +1,35 @@
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   BookOpen,
   Calculator,
   ClipboardList,
   Eye,
   FileText,
+  LogOut,
   Menu,
   Plus,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AssessmentWorkspace } from './components/AssessmentWorkspace';
 import { DashboardView } from './components/DashboardView';
 import { InteractiveVisualTest } from './components/InteractiveVisualTest';
+import { LoginGate } from './components/LoginGate';
 import { NormsGuideView } from './components/NormsGuideView';
 import { ReportView } from './components/ReportView';
+import { createEmptyScores, DEFAULT_INSTITUTION } from './data/nstData';
+import { auth } from './firebase';
 import {
-  createEmptyScores,
-  DEFAULT_INSTITUTION,
-  SAMPLE_ASSESSMENTS,
-} from './data/nstData';
+  deleteUserAssessment,
+  loadInstitutionSettings,
+  loadUserAssessments,
+  restoreSampleAssessments,
+  saveInstitutionSettings,
+  saveUserAssessment,
+} from './services/nstFirestore';
 import { InstitutionProfile, StudentAssessment, SubtestId } from './types/nst';
 
 type ActiveView = 'dashboard' | 'assessment' | 'visual-test' | 'report' | 'norms';
-
-const STORAGE_KEY_ASSESSMENTS = 'siapsekolah_nst_assessments_v1';
-const STORAGE_KEY_INSTITUTION = 'siapsekolah_nst_institution_v1';
 
 function createBlankAssessment(): StudentAssessment {
   const today = new Date().toISOString().slice(0, 10);
@@ -55,46 +60,77 @@ function createBlankAssessment(): StudentAssessment {
 }
 
 export default function App() {
-  const [assessments, setAssessments] = useState<StudentAssessment[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_ASSESSMENTS);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return SAMPLE_ASSESSMENTS;
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isDataLoading, setIsDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
 
-  const [institution, setInstitution] = useState<InstitutionProfile>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_INSTITUTION);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_INSTITUTION;
-  });
-
+  const [assessments, setAssessments] = useState<StudentAssessment[]>([]);
+  const [institution, setInstitution] = useState<InstitutionProfile>(DEFAULT_INSTITUTION);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
-  const [draft, setDraft] = useState<StudentAssessment>(() => assessments[0] || createBlankAssessment());
+  const [draft, setDraft] = useState<StudentAssessment>(() => createBlankAssessment());
   const [isSavedSuccess, setIsSavedSuccess] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_ASSESSMENTS, JSON.stringify(assessments));
-    } catch {
-      // ignore storage errors
-    }
-  }, [assessments]);
+  const institutionSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_INSTITUTION, JSON.stringify(institution));
-    } catch {
-      // ignore storage errors
+    const unsub = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setAssessments([]);
+      return;
     }
-  }, [institution]);
+
+    let cancelled = false;
+    setIsDataLoading(true);
+    setDataError(null);
+
+    Promise.all([loadUserAssessments(user.uid), loadInstitutionSettings(user.uid)])
+      .then(([loadedAssessments, loadedInstitution]) => {
+        if (cancelled) return;
+        setAssessments(loadedAssessments);
+        setInstitution(loadedInstitution);
+        if (loadedAssessments.length > 0) {
+          setDraft(loadedAssessments[0]);
+        } else {
+          setDraft(createBlankAssessment());
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setDataError(err instanceof Error ? err.message : 'Gagal memuat data dari Firestore.');
+      })
+      .finally(() => {
+        if (!cancelled) setIsDataLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="text-sm text-slate-600">Memeriksa sesi autentikasi...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginGate />;
+  }
+
+  if (dataError) {
+    throw new Error(dataError);
+  }
 
   const handleCreateNew = () => {
     setDraft(createBlankAssessment());
@@ -122,26 +158,46 @@ export default function App() {
     }
   };
 
-  const handleDeleteAssessment = (id: string) => {
+  const handleDeleteAssessment = async (id: string) => {
+    await deleteUserAssessment(user.uid, id);
     setAssessments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const handleSaveDraft = () => {
-    const cleanedDraft: StudentAssessment = {
-      ...draft,
-      studentName: draft.studentName.trim() || 'Peserta Tanpa Nama',
-      updatedAt: new Date().toISOString(),
-    };
-    setDraft(cleanedDraft);
+  const handleSaveDraft = async () => {
+    const exists = assessments.some((a) => a.id === draft.id);
+    const saved = await saveUserAssessment(user.uid, draft, exists);
+    setDraft(saved);
     setAssessments((prev) => {
-      const exists = prev.some((a) => a.id === cleanedDraft.id);
       if (exists) {
-        return prev.map((a) => (a.id === cleanedDraft.id ? cleanedDraft : a));
+        return prev.map((a) => (a.id === saved.id ? saved : a));
       }
-      return [cleanedDraft, ...prev];
+      return [saved, ...prev];
     });
     setIsSavedSuccess(true);
     setTimeout(() => setIsSavedSuccess(false), 2400);
+  };
+
+  const handleRestoreSamples = async () => {
+    setIsDataLoading(true);
+    try {
+      const created = await restoreSampleAssessments(user.uid);
+      setAssessments(created);
+      if (created.length > 0) setDraft(created[0]);
+    } finally {
+      setIsDataLoading(false);
+    }
+  };
+
+  const handleUpdateInstitution = (updated: InstitutionProfile) => {
+    setInstitution(updated);
+    if (institutionSaveTimerRef.current) {
+      window.clearTimeout(institutionSaveTimerRef.current);
+    }
+    institutionSaveTimerRef.current = window.setTimeout(() => {
+      saveInstitutionSettings(user.uid, updated).catch((err) => {
+        setDataError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
+      });
+    }, 1200);
   };
 
   const handleApplyVisualScore = (subtestId: SubtestId, score: number) => {
@@ -151,6 +207,10 @@ export default function App() {
       scores: { ...prev.scores, [subtestId]: score },
       itemChecklists: { ...(prev.itemChecklists || {}), [subtestId]: checklist },
     }));
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
   };
 
   const navItems: { id: ActiveView; label: string; icon: typeof ClipboardList }[] = [
@@ -198,18 +258,30 @@ export default function App() {
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-teal-700' : 'text-slate-400'}`} />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${isActive ? 'text-teal-700' : 'text-slate-400'}`}
+                />
                 <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-          <div className="font-medium text-slate-700 truncate">
-            Peserta Aktif: {draft.studentName || 'Peserta Baru'}
+        <div className="p-4 border-t border-slate-200 space-y-3">
+          <div className="text-xs space-y-0.5">
+            <div className="font-medium text-slate-900 truncate">
+              {user.displayName || 'Pengguna Terdaftar'}
+            </div>
+            <div className="text-slate-500 truncate">{user.email}</div>
           </div>
-          <div>Nijmeegse Schoolbekwaamheids Test</div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Keluar Akun
+          </button>
         </div>
       </aside>
 
@@ -258,6 +330,17 @@ export default function App() {
                 );
               })}
             </nav>
+            <div className="p-4 border-t border-slate-200 space-y-2.5">
+              <div className="text-xs text-slate-600 truncate">{user.email}</div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Keluar Akun
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -291,52 +374,60 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {activeView === 'dashboard' && (
-            <DashboardView
-              assessments={assessments}
-              onCreateNew={handleCreateNew}
-              onEditAssessment={handleEditAssessment}
-              onViewReport={handleViewReport}
-              onDeleteAssessment={handleDeleteAssessment}
-              onRestoreSamples={() => setAssessments(SAMPLE_ASSESSMENTS)}
-            />
-          )}
+          {isDataLoading ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
+              Memuat data asesmen dari cloud...
+            </div>
+          ) : (
+            <>
+              {activeView === 'dashboard' && (
+                <DashboardView
+                  assessments={assessments}
+                  onCreateNew={handleCreateNew}
+                  onEditAssessment={handleEditAssessment}
+                  onViewReport={handleViewReport}
+                  onDeleteAssessment={handleDeleteAssessment}
+                  onRestoreSamples={handleRestoreSamples}
+                />
+              )}
 
-          {activeView === 'assessment' && (
-            <AssessmentWorkspace
-              draft={draft}
-              onChangeDraft={(updated) => {
-                setDraft(updated);
-                setIsSavedSuccess(false);
-              }}
-              onSaveDraft={handleSaveDraft}
-              onOpenReport={() => {
-                handleSaveDraft();
-                setActiveView('report');
-              }}
-              onOpenVisualTest={() => setActiveView('visual-test')}
-              isSavedSuccess={isSavedSuccess}
-            />
-          )}
+              {activeView === 'assessment' && (
+                <AssessmentWorkspace
+                  draft={draft}
+                  onChangeDraft={(updated) => {
+                    setDraft(updated);
+                    setIsSavedSuccess(false);
+                  }}
+                  onSaveDraft={handleSaveDraft}
+                  onOpenReport={async () => {
+                    await handleSaveDraft();
+                    setActiveView('report');
+                  }}
+                  onOpenVisualTest={() => setActiveView('visual-test')}
+                  isSavedSuccess={isSavedSuccess}
+                />
+              )}
 
-          {activeView === 'visual-test' && (
-            <InteractiveVisualTest
-              studentName={draft.studentName}
-              onApplyScore={handleApplyVisualScore}
-              onSwitchToAssessment={() => setActiveView('assessment')}
-            />
-          )}
+              {activeView === 'visual-test' && (
+                <InteractiveVisualTest
+                  studentName={draft.studentName}
+                  onApplyScore={handleApplyVisualScore}
+                  onSwitchToAssessment={() => setActiveView('assessment')}
+                />
+              )}
 
-          {activeView === 'report' && (
-            <ReportView
-              assessment={draft}
-              institution={institution}
-              onUpdateInstitution={setInstitution}
-              onBackToEdit={() => setActiveView('assessment')}
-            />
-          )}
+              {activeView === 'report' && (
+                <ReportView
+                  assessment={draft}
+                  institution={institution}
+                  onUpdateInstitution={handleUpdateInstitution}
+                  onBackToEdit={() => setActiveView('assessment')}
+                />
+              )}
 
-          {activeView === 'norms' && <NormsGuideView />}
+              {activeView === 'norms' && <NormsGuideView />}
+            </>
+          )}
         </main>
       </div>
     </div>

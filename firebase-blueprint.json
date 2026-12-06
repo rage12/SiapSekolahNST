@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "NstAssessment": {
+      "title": "NstAssessment",
+      "description": "Hasil pemeriksaan kesiapan sekolah NST (10 subtes + 5 observasi perilaku) milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "birthDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "testDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "schoolOrigin": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetSchool": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "parentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "scores": {
+          "type": "object"
+        },
+        "observations": {
+          "type": "object"
+        },
+        "examinerNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "studentName",
+        "gender",
+        "birthDate",
+        "testDate",
+        "schoolOrigin",
+        "targetSchool",
+        "parentName",
+        "scores",
+        "observations",
+        "examinerNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InstitutionSettings": {
+      "title": "InstitutionSettings",
+      "description": "Pengaturan kop lembaga dan identitas psikolog/pemeriksa untuk laporan PDF.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "examinerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "examinerTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "licenseNumber": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "institutionName",
+        "address",
+        "examinerName",
+        "examinerTitle",
+        "licenseNumber",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/assessments/{assessmentId}": {
+      "schema": {
+        "$ref": "#/entities/NstAssessment"
+      },
+      "description": "Menyimpan data hasil asesmen NST anak secara privat per akun Google pengguna."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/InstitutionSettings"
+      },
+      "description": "Menyimpan pengaturan kop lembaga dan pemeriksa milik pengguna."
+    }
+  }
+}

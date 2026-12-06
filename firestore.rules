@@ -1,0 +1,244 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidScore(val) {
+      return val is int && val >= 0 && val <= 8;
+    }
+
+    function isValidObs(val) {
+      return val is int && val >= 1 && val <= 4;
+    }
+
+    function isValidScoresMap(scores) {
+      return scores is map
+        && scores.keys().hasAll([
+          'pengamatan_bentuk',
+          'motorik_halus',
+          'besar_jumlah',
+          'pengamatan_tajam',
+          'berpikir_kritis',
+          'konsentrasi',
+          'daya_ingat',
+          'pengertian_objek',
+          'reproduksi_cerita',
+          'menggambar_orang'
+        ])
+        && scores.keys().hasOnly([
+          'pengamatan_bentuk',
+          'motorik_halus',
+          'besar_jumlah',
+          'pengamatan_tajam',
+          'berpikir_kritis',
+          'konsentrasi',
+          'daya_ingat',
+          'pengertian_objek',
+          'reproduksi_cerita',
+          'menggambar_orang'
+        ])
+        && isValidScore(scores.pengamatan_bentuk)
+        && isValidScore(scores.motorik_halus)
+        && isValidScore(scores.besar_jumlah)
+        && isValidScore(scores.pengamatan_tajam)
+        && isValidScore(scores.berpikir_kritis)
+        && isValidScore(scores.konsentrasi)
+        && isValidScore(scores.daya_ingat)
+        && isValidScore(scores.pengertian_objek)
+        && isValidScore(scores.reproduksi_cerita)
+        && isValidScore(scores.menggambar_orang);
+    }
+
+    function isValidObservationsMap(obs) {
+      return obs is map
+        && obs.keys().hasAll(['emosi', 'sosial', 'kemandirian', 'instruksi', 'tempo'])
+        && obs.keys().hasOnly(['emosi', 'sosial', 'kemandirian', 'instruksi', 'tempo'])
+        && isValidObs(obs.emosi)
+        && isValidObs(obs.sosial)
+        && isValidObs(obs.kemandirian)
+        && isValidObs(obs.instruksi)
+        && isValidObs(obs.tempo);
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidAssessment(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'studentName',
+          'gender',
+          'birthDate',
+          'testDate',
+          'schoolOrigin',
+          'targetSchool',
+          'parentName',
+          'scores',
+          'observations',
+          'examinerNotes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'studentName',
+          'gender',
+          'birthDate',
+          'testDate',
+          'schoolOrigin',
+          'targetSchool',
+          'parentName',
+          'scores',
+          'observations',
+          'examinerNotes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.studentName is string
+        && data.studentName.size() >= 1
+        && data.studentName.size() <= 120
+        && data.gender is string
+        && (data.gender == 'L' || data.gender == 'P')
+        && isValidDateStr(data.birthDate)
+        && isValidDateStr(data.testDate)
+        && data.schoolOrigin is string
+        && data.schoolOrigin.size() <= 120
+        && data.targetSchool is string
+        && data.targetSchool.size() <= 120
+        && data.parentName is string
+        && data.parentName.size() <= 120
+        && isValidScoresMap(data.scores)
+        && isValidObservationsMap(data.observations)
+        && data.examinerNotes is string
+        && data.examinerNotes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstitution(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'institutionName',
+          'address',
+          'examinerName',
+          'examinerTitle',
+          'licenseNumber',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'institutionName',
+          'address',
+          'examinerName',
+          'examinerTitle',
+          'licenseNumber',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.institutionName is string
+        && data.institutionName.size() >= 1
+        && data.institutionName.size() <= 150
+        && data.address is string
+        && data.address.size() <= 250
+        && data.examinerName is string
+        && data.examinerName.size() >= 1
+        && data.examinerName.size() <= 120
+        && data.examinerTitle is string
+        && data.examinerTitle.size() <= 120
+        && data.licenseNumber is string
+        && data.licenseNumber.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/assessments/{assessmentId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(assessmentId);
+      allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(assessmentId)
+        && isValidAssessment(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(assessmentId)
+        && isValidAssessment(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName',
+          'gender',
+          'birthDate',
+          'testDate',
+          'schoolOrigin',
+          'targetSchool',
+          'parentName',
+          'scores',
+          'observations',
+          'examinerNotes',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(assessmentId);
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && isValidId(userId) && settingId == 'institution';
+      allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && settingId == 'institution'
+        && isValidInstitution(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && settingId == 'institution'
+        && isValidInstitution(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'institutionName',
+          'address',
+          'examinerName',
+          'examinerTitle',
+          'licenseNumber',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId) && settingId == 'institution';
+    }
+  }
+}
