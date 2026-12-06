@@ -2,6 +2,7 @@ import { Download, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ReadinessCategory, StudentAssessment } from '../types/nst';
 import { evaluateNstAssessment, exportAssessmentsToCsv, formatDateId } from '../utils/nstScoring';
+import { DashboardOverview } from './DashboardOverview';
 import { ReadinessIndicator } from './StatusBadge';
 
 interface DashboardViewProps {
@@ -87,6 +88,9 @@ export function DashboardView({
           <div className="mt-1 text-xs text-slate-500">Disarankan pematangan pra-SD</div>
         </div>
       </div>
+
+      {/* Recharts Overview: Subtest Averages & Readiness Score Distribution */}
+      <DashboardOverview assessments={assessments} />
 
       {/* Main Table Panel */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">

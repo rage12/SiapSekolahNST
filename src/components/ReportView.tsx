@@ -1,8 +1,9 @@
-import { ArrowLeft, Building2, Printer } from 'lucide-react';
+import { ArrowLeft, Building2, Download, Printer } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { OBSERVATIONS, SUBTESTS } from '../data/nstData';
 import { InstitutionProfile, StudentAssessment } from '../types/nst';
 import { evaluateNstAssessment, formatDateId } from '../utils/nstScoring';
+import { exportReportToPdf } from '../utils/pdfReport';
 import { PsychogramChart } from './PsychogramChart';
 import { ReadinessIndicator } from './StatusBadge';
 
@@ -27,7 +28,17 @@ export function ReportView({
   onBackToEdit,
 }: ReportViewProps) {
   const [showKopSettings, setShowKopSettings] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const evaluation = useMemo(() => evaluateNstAssessment(assessment), [assessment]);
+
+  const handleDownloadPdf = () => {
+    setIsExportingPdf(true);
+    try {
+      exportReportToPdf(assessment, institution);
+    } finally {
+      setTimeout(() => setIsExportingPdf(false), 300);
+    }
+  };
 
   const getSubtestQualification = (score: number) => {
     if (score >= 7) return { label: 'Sangat Baik', color: 'text-teal-700' };
@@ -44,7 +55,7 @@ export function ReportView({
           <button
             type="button"
             onClick={onBackToEdit}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Ubah Skor / Data
@@ -52,21 +63,32 @@ export function ReportView({
           <button
             type="button"
             onClick={() => setShowKopSettings((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Building2 className="w-3.5 h-3.5" />
             {showKopSettings ? 'Tutup Pengaturan Kop' : 'Atur Kop Lembaga & Psikolog'}
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors"
-        >
-          <Printer className="w-4 h-4" />
-          Cetak / Simpan PDF
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-4 h-4" />
+            Cetak
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExportingPdf}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            {isExportingPdf ? 'Membuat PDF...' : 'Unduh PDF'}
+          </button>
+        </div>
       </div>
 
       {/* Optional Institution Kop Settings */}
